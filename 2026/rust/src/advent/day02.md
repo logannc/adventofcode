@@ -133,3 +133,9 @@ while !instruction_counts.is_empty() {
 ### Performance
 
 Both run in about <20us, which is fast enough for me.
+
+We should be able to make some improvements:
+
+* Fixed sized array instead of a hash map
+* (x - 1) % 7 instead of some special cases around zero
+* instead of "finding maximal next instruction", we know it will be in order of rvbgyo (skipping missing instructions) because (besides red which is a full loop), it prioritizes going as far up to where you already are... could probably be phrased better

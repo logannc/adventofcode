@@ -2,6 +2,8 @@ use crate::utils::*;
 
 use eyre::{Report, Result};
 use itertools::Itertools;
+use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+use std::collections::HashSet;
 use std::fs;
 use std::ops::RangeInclusive;
 use std::str::FromStr;
@@ -29,49 +31,187 @@ pub fn part_two() -> Result<u64> {
 }
 
 fn part_one_inner(input: &str) -> Result<u64> {
-    let banks: Result<Vec<BatteryBank>> = input.trim().lines().map(str::parse).collect();
-    let banks = banks?;
-    Ok(banks.into_iter().map(|b| b.max_jolt_n(2)).sum())
+    let grid: Result<Grid, _> = str::parse(input);
+    let grid = grid?;
+    let mut square_count = 0;
+    for (i, top_left) in grid.trees.iter().enumerate() {
+        for top_right in grid.trees.iter().skip(i+1) {
+            if top_right.0 > top_left.0 && top_right.1 == top_left.1 {
+                // it is right and same height or lower
+                let slope = *top_right - *top_left; // (top_right.0 - top_left.0, top_right.1 - top_left.1);
+                let invert_slope = Point(-slope.1, slope.0);
+                let top_left_p: Point = (*top_left).into();
+                let top_right_p: Point = (*top_right).into();
+                let bottom_left_p = top_left_p + invert_slope; // (top_left.0 - slope.1, top_left.1 + slope.0);
+                let bottom_right_p = top_right_p + invert_slope; // (top_right.0 - slope.1, top_right.1 + slope.0);
+                let bottom_left: Result<GridPoint, _> = bottom_left_p.try_into();
+                let bottom_right: Result<GridPoint, _> = bottom_right_p.try_into();
+                if let Ok(bottom_left) = bottom_left
+                    && let Ok(bottom_right) = bottom_right
+                {
+                    if grid.tree_set.contains(&bottom_left) && grid.tree_set.contains(&bottom_right)
+                    {
+                        // dbg!(top_left, top_right, bottom_left, bottom_right);
+                        square_count += 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok(square_count)
 }
 
 fn part_two_inner(input: &str) -> Result<u64> {
-    let banks: Result<Vec<BatteryBank>> = input.trim().lines().map(str::parse).collect();
-    let banks = banks?;
-    Ok(banks.into_iter().map(|b| b.max_jolt_n(12)).sum())
+    let grid: Result<Grid, _> = str::parse(input);
+    let grid = grid?;
+    let square_count = grid
+        .trees
+        .par_iter()
+        .enumerate()
+        .map(|(i, top_left)| {
+            grid.trees
+                .iter()
+                .skip(i+1)
+                .flat_map(|top_right| {
+                    if top_right.0 > top_left.0 && top_right.1 >= top_left.1 {
+                        // it is right and same height or lower
+                        let slope = *top_right - *top_left; // (top_right.0 - top_left.0, top_right.1 - top_left.1);
+                        let invert_slope = Point(-slope.1, slope.0);
+                        let top_left_p: Point = (*top_left).into();
+                        let top_right_p: Point = (*top_right).into();
+                        let bottom_left_p = top_left_p + invert_slope; // (top_left.0 - slope.1, top_left.1 + slope.0);
+                        let bottom_right_p = top_right_p + invert_slope; // (top_right.0 - slope.1, top_right.1 + slope.0);
+                        let bottom_left: Result<GridPoint, _> = bottom_left_p.try_into();
+                        let bottom_right: Result<GridPoint, _> = bottom_right_p.try_into();
+                        if let Ok(bottom_left) = bottom_left
+                            && let Ok(bottom_right) = bottom_right
+                        {
+                            if grid.tree_set.contains(&bottom_left)
+                                && grid.tree_set.contains(&bottom_right)
+                            {
+                                // dbg!(top_left, top_right, bottom_left, bottom_right);
+                                return Some(1);
+                            }
+                        }
+                    }
+                    None
+                })
+                .sum::<u64>()
+        })
+        .sum();
+
+    // original iteration
+    // for (i, top_left) in grid.trees.iter().enumerate() {
+    //     for top_right in grid.trees.iter().skip(i) {
+    //         if top_right.0 > top_left.0 && top_right.1 >= top_left.1 {
+    //             // it is right and same height or lower
+    //             let slope = *top_right - *top_left; // (top_right.0 - top_left.0, top_right.1 - top_left.1);
+    //             let invert_slope = Point(-slope.1, slope.0);
+    //             let top_left_p: Point = (*top_left).into();
+    //             let top_right_p: Point = (*top_right).into();
+    //             let bottom_left_p = top_left_p + invert_slope; // (top_left.0 - slope.1, top_left.1 + slope.0);
+    //             let bottom_right_p = top_right_p + invert_slope; // (top_right.0 - slope.1, top_right.1 + slope.0);
+    //             let bottom_left: Result<GridPoint, _> = bottom_left_p.try_into();
+    //             let bottom_right: Result<GridPoint, _> = bottom_right_p.try_into();
+    //             if let Ok(bottom_left) = bottom_left
+    //                 && let Ok(bottom_right) = bottom_right
+    //             {
+    //                 if grid.tree_set.contains(&bottom_left) && grid.tree_set.contains(&bottom_right)
+    //                 {
+    //                     // dbg!(top_left, top_right, bottom_left, bottom_right);
+    //                     square_count += 1;
+    //                 }
+    //             }
+    //         }
+    //     }
+    // }
+    Ok(square_count)
 }
 
-struct BatteryBank {
-    batteries: Vec<u64>
-}
+// I really ought to standardize my point stuff
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+struct Point(i32, i32);
 
-impl FromStr for BatteryBank {
-    type Err = Report;
+impl std::ops::Sub for Point {
+    type Output = Point;
 
-    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        let batteries: Vec<u64> = s.trim().chars().map(|c| c.to_digit(10).unwrap() as u64).collect();
-        Ok(BatteryBank { batteries: batteries })
+    fn sub(self, rhs: Self) -> Self::Output {
+        Point(self.0 - rhs.0, self.1 - rhs.1)
     }
 }
 
-impl BatteryBank {
-    fn max_jolt_n(&self, n: usize) -> u64 {
-        let mut digits = Vec::with_capacity(n);
-        let mut next_start_idx = 0;
-        while digits.len() < n {
-            let batteries = &self.batteries[next_start_idx..self.batteries.len() - (n-digits.len()-1)];
-            let mut batteries = batteries.iter().enumerate();
-            let (mut cur_max_idx, &cur_max) = batteries.next().unwrap();
-            let mut cur_max = cur_max;
-            for (i, j) in batteries {
-                if *j > cur_max {
-                    cur_max = *j;
-                    cur_max_idx = i;
-                }
-            }
-            digits.push(cur_max);
-            next_start_idx += cur_max_idx + 1;
+impl std::ops::Add for Point {
+    type Output = Point;
+
+    fn add(self, rhs: Self) -> Self::Output {
+        Point(self.0 + rhs.0, self.1 + rhs.1)
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+struct GridPoint(u32, u32);
+
+impl std::ops::Sub for GridPoint {
+    type Output = Point;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        let p: Point = self.into();
+        p - rhs.into()
+    }
+}
+
+impl std::ops::Add for GridPoint {
+    type Output = Point;
+
+    fn add(self, rhs: Self) -> Self::Output {
+        let p: Point = self.into();
+        p + rhs.into()
+    }
+}
+
+impl From<GridPoint> for Point {
+    fn from(value: GridPoint) -> Self {
+        Self(value.0 as i32, value.1 as i32)
+    }
+}
+
+impl TryFrom<Point> for GridPoint {
+    type Error = ();
+
+    fn try_from(value: Point) -> std::prelude::v1::Result<Self, Self::Error> {
+        if value.0 >= 0 && value.1 >= 0 {
+            Ok(Self(value.0 as u32, value.1 as u32))
+        } else {
+            Err(())
         }
-        str::parse(&digits.into_iter().join("")).unwrap()
+    }
+}
+
+struct Grid {
+    trees: Vec<GridPoint>,
+    tree_set: HashSet<GridPoint>,
+}
+
+impl FromStr for Grid {
+    type Err = Report;
+
+    fn from_str(s: &str) -> std::prelude::v1::Result<Self, Self::Err> {
+        let trees: Vec<GridPoint> = s
+            .trim()
+            .lines()
+            .enumerate()
+            .flat_map(|(y, l)| {
+                l.char_indices()
+                    .map(move |(x, c)| (c, GridPoint(x as u32, y as u32)))
+            })
+            .filter(|(c, _)| *c == '#')
+            .map(|(_, gp)| gp)
+            .collect();
+        let mut tree_set: HashSet<GridPoint> = HashSet::with_capacity(trees.len());
+        for tree in trees.iter() {
+            tree_set.insert(*tree);
+        }
+        Ok(Grid { trees, tree_set })
     }
 }
 
@@ -79,22 +219,52 @@ impl BatteryBank {
 mod tests {
     use super::*;
 
-    const TEST_INPUT: &str = r#"
-987654321111111
-811111111111119
-234234234234278
-818181911112111
+    const TEST_INPUT1: &str = r#"
+#.###
+.##.#
+##.##
+.#.#.
+.##.#
+"#;
+
+    const TEST_INPUT2_1: &str = r#"
+#...#
+.....
+..#.#
+.....
+#.#.#
+"#;
+
+    const TEST_INPUT2_2: &str = r#"
+#...#..
+.......
+..#...#
+.......
+#...#..
+.......
+..#...#
+"#;
+
+    const TEST_INPUT5: &str = r#"
+#.#.#
+.....
+#.#.#
+.....
+#.#.#
 "#;
 
     #[test]
     fn part_one_works() {
-        assert_eq!(part_one_inner(TEST_INPUT).unwrap(), 357);
-        assert_eq!(part_one().unwrap(), 17324);
+        assert_eq!(part_one_inner(TEST_INPUT1).unwrap(), 1);
+        assert_eq!(part_one_inner(TEST_INPUT2_1).unwrap(), 2);
+        assert_eq!(part_one_inner(TEST_INPUT2_2).unwrap(), 2);
+        assert_eq!(part_one_inner(TEST_INPUT5).unwrap(), 5);
+        assert_eq!(part_one().unwrap(), 392);
     }
 
     #[test]
     fn part_two_works() {
-        assert_eq!(part_two_inner(TEST_INPUT).unwrap(), 3121910778619);
-        assert_eq!(part_two().unwrap(), 171846613143331);
+        assert_eq!(part_two_inner(TEST_INPUT1).unwrap(), 5);
+        assert_eq!(part_two().unwrap(), 1976);
     }
 }

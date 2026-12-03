@@ -33,12 +33,12 @@ fn main() -> Result<()> {
         (2, 2) => {
             advent::day02::part_two()?;
         }
-        // (3, 1) => {
-        //     advent::day03::part_one()?;
-        // }
-        // (3, 2) => {
-        //     advent::day03::part_two()?;
-        // }
+        (3, 1) => {
+            advent::day03::part_one()?;
+        }
+        (3, 2) => {
+            advent::day03::part_two()?;
+        }
         // (4, 1) => {
         //     advent::day04::part_one()?;
         // }

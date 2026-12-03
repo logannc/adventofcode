@@ -69,7 +69,7 @@ fn roygbv_to_mod(c: char) -> Option<i32> {
         'g' => Some(3),
         'b' => Some(4),
         'v' => Some(5),
-        _ => None
+        _ => None,
     }
 }
 

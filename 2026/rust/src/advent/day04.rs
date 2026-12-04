@@ -1,6 +1,9 @@
+use crate::advent::day04::ROYGBVU::Unknown;
 use crate::utils::*;
 
 use eyre::{Report, Result};
+use itertools::Itertools;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::str::FromStr;
 
@@ -27,74 +30,74 @@ pub fn part_two() -> Result<u64> {
 }
 
 fn part_one_inner(input: &str) -> Result<u64> {
-    let rollgrid: RollGrid = str::parse(input)?;
-    Ok(rollgrid.accessible_rolls().len() as u64)
+    let barcodes: Result<Vec<Barcode>, _> = input.trim().lines().map(str::parse).collect();
+    let barcodes = barcodes?;
+    Ok(barcodes.iter().map(|b| b.minimum()).sum())
 }
 
 fn part_two_inner(input: &str) -> Result<u64> {
-    let mut rollgrid: RollGrid = str::parse(input)?;
-    let mut accessible_rolls = rollgrid.accessible_rolls();
-    let mut removed = 0;
-    while !accessible_rolls.is_empty() {
-        for (x, y) in accessible_rolls {
-            rollgrid.remove(x, y);
-            removed += 1;
+    let joined_input: String = input.trim().lines().join("");
+    let barcode: Result<Barcode, _> = str::parse(&joined_input);
+    let barcode = barcode?;
+    Ok(barcode.minimum())
+}
+
+struct Barcode(Vec<ROYGBVU>);
+
+impl Barcode {
+    fn minimum(&self) -> u64 {
+        let length = self.0.len();
+        for p in 1..length {
+            if (0..p)
+                .map(|k| {
+                    self.0
+                        .iter()
+                        .copied()
+                        .skip(k)
+                        .step_by(p)
+                        .filter(|e| *e != ROYGBVU::Unknown)
+                        .unique()
+                        .count()
+                })
+                .all(|s| s <= 1)
+            {
+                return p as u64;
+            }
         }
-        accessible_rolls = rollgrid.accessible_rolls();
+        length as u64
     }
-    Ok(removed)
 }
 
-#[derive(Debug)]
-struct RollGrid {
-    grid: Vec<Vec<bool>>
-}
-
-impl FromStr for RollGrid {
+impl FromStr for Barcode {
     type Err = Report;
 
-    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        let rows: Vec<&str> = s.trim().lines().collect();
-        let grid: Vec<Vec<bool>> = rows.into_iter().map(|r| r.chars().map(|c| c == '@').collect()).collect();
-        Ok(RollGrid { grid })
+    fn from_str(s: &str) -> std::prelude::v1::Result<Self, Self::Err> {
+        let mut v = Vec::with_capacity(s.len());
+        for c in s.chars() {
+            match c {
+                'r' => v.push(ROYGBVU::Red),
+                'o' => v.push(ROYGBVU::Orange),
+                'y' => v.push(ROYGBVU::Yellow),
+                'g' => v.push(ROYGBVU::Green),
+                'b' => v.push(ROYGBVU::Blue),
+                'v' => v.push(ROYGBVU::Violet),
+                '?' => v.push(ROYGBVU::Unknown),
+                _ => return Err(eyre::Report::msg("unknown character")),
+            }
+        }
+        Ok(Barcode(v))
     }
 }
 
-impl RollGrid {
-    fn remove(&mut self, x: usize, y: usize) {
-        self.grid[y][x] = false
-    }
-    fn accessible(&self, x: usize, y: usize) -> bool {
-        self.neighbors(x, y).filter(|(nx, ny)| self.grid[*ny][*nx]).count() < 4
-    }
-    fn accessible_rolls(&self) -> Vec<(usize, usize)> {
-        let y_max = self.grid.len();
-        let x_max = self.grid[0].len();
-        let rolls: Vec<(usize, usize)> = (0..y_max)
-            .flat_map(|y| (0..x_max).map(move |x| (x, y)))
-            .filter(|(x, y)| self.grid[*y][*x] &&  self.accessible(*x, *y)).collect();
-        rolls
-    }
-    fn neighbors(&self, x: usize, y: usize) -> impl Iterator<Item=(usize, usize)> {
-        let neighbors: Vec<(isize, isize)> = vec![
-            (1, 0),
-            (0, 1),
-            (1, 1),
-            (-1, 0),
-            (0, -1),
-            (-1, -1),
-            (1, -1),
-            (-1, 1),
-        ];
-        let y_max = self.grid.len();
-        let x_max = self.grid[0].len();
-        neighbors
-            .into_iter()
-            .map(move |(nx, ny)| (nx + x as isize, ny + y as isize))
-            .filter(|(nx, ny)| *nx >= 0 && *ny >= 0)
-            .filter(move |(nx, ny)| (*ny as usize) < y_max && (*nx as usize) < x_max)
-            .map(|(nx, ny)| (nx as usize, ny as usize))
-    }
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+enum ROYGBVU {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Violet,
+    Unknown,
 }
 
 #[cfg(test)]
@@ -102,27 +105,41 @@ mod tests {
     use super::*;
 
     const TEST_INPUT: &str = r#"
-..@@.@@@@.
-@@@.@.@.@@
-@@@@@.@.@@
-@.@@@@..@.
-@@.@@@@.@@
-.@@@@@@@.@
-.@.@.@.@@@
-@.@@@.@@@@
-.@@@@@@@@.
-@.@.@@@.@.
+rgbrgbrgbr
+?rv
+o??v???y
+??bg?v??
+??b?????
+???
+"#;
+
+    const TEST_INPUT2: &str = r#"
+rro??
+?g
+?g???
+??r?????
+??g?
+??
+yy?v?o
+???v
+b?g??
+?y??v?or
+????r?o
+??
+?????
+?r??v?r
 "#;
 
     #[test]
     fn part_one_works() {
-        assert_eq!(part_one_inner(TEST_INPUT).unwrap(), 13);
-        assert_eq!(part_one().unwrap(), 1549);
+        // assert_eq!(str::parse::<Barcode>("rgbrgbrgbr").unwrap().shortest_repeating_sequence(), 3);
+        assert_eq!(part_one_inner(TEST_INPUT).unwrap(), 16);
+        assert_eq!(part_one().unwrap(), 7823);
     }
 
     #[test]
     fn part_two_works() {
-        assert_eq!(part_two_inner(TEST_INPUT).unwrap(), 43);
-        assert_eq!(part_two().unwrap(), 8887);
+        assert_eq!(part_two_inner(TEST_INPUT2).unwrap(), 16);
+        assert_eq!(part_two().unwrap(), 1803);
     }
 }
